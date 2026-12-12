@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signature d'image pas à pas</title>
+<meta name="claude:search" content="Lecteur pas à pas en français qui explique la signature et la vérification d'une image de conteneur, de la CI GitHub jusqu'au cluster Kubernetes. On choisit un scénario (image légitime, image poussée à la main, image signée depuis une branche) et on avance étape par étape sur un diagramme de séquence sombre. Autres noms : schéma Sigstore, provenance, supply chain, admission.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Same keyboard shortcuts as the EKS promotion player, brighter palette, single dark theme. */
+:root {
+  color-scheme: dark;
+  --bg: #0d1322; --panel: #141d33; --box: #20304f; --rule: #3b5078; --ink: #ffffff; --muted: #b9c8e6;
+  --ok: #2ee59d; --down: #ff5f6b; --warn: #ffc53d; --lead: #4da3ff;
+  --dev: #4da3ff; --ext: #b68cff; --ops: #ff9d3c;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+main { max-width: 1340px; margin: auto; padding: 24px max(16px, 2.5vw); }
+h1 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0 0 18px; color: var(--muted); max-width: 70ch; }
+button {
+  font: 500 15px var(--body); color: var(--ink); background: var(--box); min-height: 44px;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 8px 16px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--lead); border-color: var(--lead); color: var(--bg); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.scroll { overflow-x: auto; margin: 16px 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+svg { display: block; width: 100%; min-width: 980px; height: auto; font-family: var(--body); }
+.detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; min-height: 190px; align-content: start; }
+.detail h2 { grid-column: 1 / -1; font-size: 24px; line-height: 1.2; margin: 0; }
+.detail p { margin: 0; max-width: 65ch; }
+.why { color: var(--muted); }
+pre { grid-column: 1 / -1; margin: 6px 0 0; padding: 12px 14px; background: var(--panel); border-radius: 6px;
+  font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tag { font: 500 14px var(--mono); margin-left: 10px; white-space: nowrap; }
+.hint { color: var(--muted); font-size: 14px; }
+footer { margin-top: 20px; }
+@media (max-width: 760px) { .detail { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Qui a construit cette image ?</h1>
+    <p>La CI signe l'image, le cluster vérifie la signature avant de démarrer le pod. Choisis un scénario, puis avance étape par étape.</p>
+    <div class="row" id="scenarios" role="group" aria-label="Scénario"></div>
+  </header>
+
+  <div class="scroll" tabindex="0" aria-label="Diagramme de séquence, défilement horizontal possible">
+    <svg id="stage" role="img" aria-labelledby="step-title"></svg>
+  </div>
+
+  <div class="row" style="margin-bottom:18px">
+    <button id="prev" type="button">Étape précédente</button>
+    <button id="next" type="button">Étape suivante</button>
+    <button id="play" type="button">Lecture</button>
+    <span class="hint" id="counter"></span>
+  </div>
+
+  <section class="detail" aria-live="polite">
+    <h2><span id="step-title"></span><span class="tag" id="step-tag"></span></h2>
+    <p id="what"></p>
+    <p class="why" id="why"></p>
+    <pre id="proof"></pre>
+  </section>
+
+  <footer class="hint">Raccourcis : flèches ou Espace pour les étapes, P pour la lecture. Décision et plan : ADR 003 du dépôt App-todos. « À construire » marque ce qui n'existe pas encore.</footer>
+</main>
+
+<script>
+{
+// Actors are the columns, left to right. The team decides the colour of the header.
+const ACTORS = [
+  ["dev", "Développeur", "pousse du code", "dev"],
+  ["ci", "CI GitHub", "ci.yml, App-todos", "dev"],
+  ["sig", "Sigstore", "certificats, journal", "ext"],
+  ["ghcr", "GHCR", "registre d'images", "ext"],
+  ["argo", "ArgoCD", "applique Git", "ops"],
+  ["api", "API Kubernetes", "reçoit les demandes", "ops"],
+  ["ctl", "policy-controller", "vérifie les images", "ops"],
+];
+const TEAMS = { dev: ["Équipe dev", "var(--dev)"], ext: ["Services partagés", "var(--ext)"], ops: ["Équipe DevOps, homelab", "var(--ops)"] };
+
+// A step: from, to, arrow label, title, what happens, why it matters, command or evidence, tone, already in place?
+const deploy = [
+  ["argo", "api", "crée le pod", "ArgoCD demande la création du pod",
+   "Le manifeste dans Git désigne une image. ArgoCD envoie cette demande à l'API Kubernetes.",
+   "ArgoCD recopie Git. Il ne sait pas si l'image est digne de confiance.",
+   "image: ghcr.io/yousskadi/app-todos-backend@sha256:…", "ok", true],
+  ["api", "ctl", "image autorisée ?", "Kubernetes demande un avis avant d'agir",
+   "L'API met la demande en attente et interroge policy-controller, un contrôleur d'admission.",
+   "L'admission est la dernière porte avant le cluster. Tout pod y passe, même créé à la main avec kubectl.",
+   "namespace labellisé : policy.sigstore.dev/include=true", "ok", false],
+];
+const SCENARIOS = [
+  { name: "Image de la CI", steps: [
+    ["dev", "ci", "merge dans main", "Un merge déclenche la CI",
+     "Le code relu arrive sur main. GitHub lance le workflow ci.yml.",
+     "Personne ne construit l'image sur son poste : la CI est le seul constructeur reconnu.",
+     "on: push, branches: [main]", "ok", true],
+    ["ci", "ci", "teste, construit, scanne", "La CI construit et scanne l'image",
+     "Les tests passent, Docker construit l'image, Trivy cherche les CVE corrigeables.",
+     "Trivy dit si l'image est vulnérable. Il ne dit pas d'où elle vient.",
+     "Trivy : severity CRITICAL,HIGH, exit-code 1", "ok", true],
+    ["ci", "ghcr", "pousse l'image", "La CI pousse l'image sur GHCR",
+     "Le registre calcule le digest, l'empreinte sha256 du contenu. C'est lui que la CI va signer.",
+     "Un tag peut être déplacé vers une autre image. Un digest désigne un seul contenu.",
+     "ghcr.io/yousskadi/app-todos-backend@sha256:…", "ok", true],
+    ["ci", "sig", "jeton OIDC", "Le job prouve son identité",
+     "GitHub remet au job un jeton OIDC, une carte d'identité de courte durée. Le job la présente à Sigstore.",
+     "Aucune clé secrète n'est stockée. Le jeton est émis par GitHub, le job ne peut pas s'inventer une autre identité.",
+     "permissions:\n  id-token: write\n  attestations: write", "ok", false],
+    ["sig", "ci", "certificat temporaire", "Sigstore délivre un certificat",
+     "Sigstore vérifie le jeton, puis inscrit l'identité du workflow dans un certificat valable quelques minutes.",
+     "Un certificat volé demain ne sert à rien. C'est le principe « keyless » : signer sans clé à garder.",
+     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/main", "ok", false],
+    ["ci", "ghcr", "attestation signée", "La CI signe et range la preuve",
+     "actions/attest signe la provenance : dépôt, commit, workflow et digest. La preuve va sur GHCR, à côté de l'image.",
+     "La signature est aussi inscrite au journal public de Sigstore. On ne peut pas l'effacer en silence.",
+     "uses: actions/attest\nwith:\n  subject-digest: sha256:…\n  push-to-registry: true", "ok", false],
+    ...deploy,
+    ["ctl", "ghcr", "lit l'attestation", "Le contrôleur cherche la preuve",
+     "policy-controller lit sur GHCR l'attestation attachée à ce digest, puis vérifie la signature.",
+     "L'équipe DevOps n'a besoin ni d'un compte GitHub ni d'un secret partagé avec l'équipe dev.",
+     "cosign verify-attestation --type slsaprovenance1 \\\n  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n  --certificate-identity https://github.com/yousskadi/App-todos/.github/workflows/ci.yml@refs/heads/main \\\n  ghcr.io/yousskadi/app-todos-backend@sha256:…\n# commande à prouver à l'étape 2 du plan", "ok", false],
+    ["ctl", "api", "accepté", "L'identité correspond : le pod démarre",
+     "L'image a été signée par ci.yml de App-todos, sur main. C'est l'identité attendue.",
+     "L'origine est prouvée, pas l'absence de faille. Trivy, CodeQL et la revue de code restent nécessaires.",
+     "pod créé", "ok", false],
+  ]},
+  { name: "Image poussée à la main", steps: [
+    ["dev", "ghcr", "docker push depuis un poste", "Quelqu'un pousse une image à la main",
+     "Un jeton volé ou un raccourci suffit. L'image n'est passée ni par les tests, ni par Trivy, ni par la CI.",
+     "Aujourd'hui, rien ne distingue cette image d'une image de la CI.",
+     "docker push ghcr.io/yousskadi/app-todos-backend:…", "down", true],
+    ...deploy,
+    ["ctl", "ghcr", "cherche l'attestation", "Le contrôleur ne trouve aucune preuve",
+     "policy-controller cherche une attestation pour ce digest. Il n'y en a pas.",
+     "Copier l'attestation d'une autre image ne marche pas : elle porte le digest de l'autre image.",
+     "aucune attestation valide pour sha256:…", "down", false],
+    ["ctl", "api", "refusé", "Le pod est refusé",
+     "Kubernetes renvoie une erreur. En mode warn, il afficherait seulement un avertissement.",
+     "Les pods déjà en place continuent de tourner. C'est le test à jouer sur kind, puis sur le homelab.",
+     "mode: enforce", "down", false],
+  ]},
+  { name: "Image signée depuis une branche", steps: [
+    ["dev", "ci", "push sur une branche", "Le workflow est modifié hors de main",
+     "Quelqu'un pousse une branche où ci.yml construit et signe une image, sans revue.",
+     "La protection de main ne s'applique pas aux autres branches.",
+     "git push origin test", "down", true],
+    ["ci", "sig", "jeton OIDC", "L'identité révèle la branche",
+     "GitHub émet le jeton. Il contient la vraie référence Git : la branche test.",
+     "Le workflow peut mentir dans ses logs, pas dans ce jeton : c'est GitHub qui l'écrit.",
+     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/test", "warn", false],
+    ["ci", "ghcr", "image et attestation", "L'image est signée, pour de vrai",
+     "La signature est valide. L'image et son attestation arrivent sur GHCR.",
+     "« Signée » ne suffit donc pas. Il faut vérifier par qui.",
+     "signature : valide", "warn", false],
+    ...deploy,
+    ["ctl", "ghcr", "lit l'attestation", "Le contrôleur compare les identités",
+     "La signature est bonne, mais l'identité contient refs/heads/test.",
+     "La règle exige refs/heads/main. Accepter le dépôt entier aurait laissé passer l'image.",
+     "attendu : ci.yml@refs/heads/main\nreçu    : ci.yml@refs/heads/test", "down", false],
+    ["ctl", "api", "refusé", "Le pod est refusé",
+     "L'identité ne correspond pas. Seul du code mergé dans main peut être déployé.",
+     "La vérification prolonge la protection de main jusque dans le cluster.",
+     "mode: enforce", "down", false],
+  ]},
+];
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), W = 1300, COL = W / ACTORS.length, TOP = 128, ROW = 48;
+const x = id => COL * (ACTORS.findIndex(a => a[0] === id) + .5);
+let sc = 0, cur = 0, timer = null;
+
+// Redraws the whole diagram: done steps are dimmed, the current one is lit, the next ones are faint.
+function render() {
+  const steps = SCENARIOS[sc].steps, H = TOP + steps.length * ROW + 24;
+  let out = "";
+  for (const [key, [label, color]] of Object.entries(TEAMS)) {
+    const cols = ACTORS.map((a, i) => a[3] === key ? i : -1).filter(i => i >= 0);
+    const x1 = cols[0] * COL + 8, x2 = (cols.at(-1) + 1) * COL - 8;
+    out += `<text x="${(x1 + x2) / 2}" y="24" text-anchor="middle" font-size="15" font-weight="600" fill="${color}">${label}</text>
+      <rect x="${x1}" y="34" width="${x2 - x1}" height="${H - 42}" rx="8" fill="${color}" opacity=".09"/>
+      <path d="M${x1} 34H${x2}" stroke="${color}" stroke-width="4"/>`;
+  }
+  const [from, to] = steps[cur];
+  for (const [id, name, sub, team] of ACTORS) {
+    const on = id === from || id === to;
+    out += `<path d="M${x(id)} 100V${H - 10}" stroke="var(--${team})" stroke-opacity=".55" stroke-dasharray="3 6"/>
+      <rect x="${x(id) - COL / 2 + 8}" y="46" width="${COL - 16}" height="54" rx="6" fill="var(--${team})" stroke="#fff" stroke-width="${on ? 4 : 0}"/>
+      <text x="${x(id)}" y="69" text-anchor="middle" font-size="16" font-weight="600" fill="#0d1322">${name}</text>
+      <text x="${x(id)}" y="89" text-anchor="middle" font-size="13" font-weight="500" fill="#0d1322">${sub}</text>`;
+  }
+  steps.forEach(([a, b, label, , , , , tone], i) => {
+    const y = TOP + i * ROW + 20, xa = x(a), xb = x(b), dir = Math.sign(xb - xa);
+    const color = `var(--${tone})`, text = `${i + 1}. ${label}`;
+    const line = dir ? `M${xa} ${y}H${xb - dir * 10}` : `M${xa} ${y - 8}h30v16h-20`;
+    const tip = dir ? `M${xb - dir * 12} ${y - 6}L${xb} ${y}L${xb - dir * 12} ${y + 6}Z` : `M${xa + 12} ${y + 2}L${xa} ${y + 8}L${xa + 12} ${y + 14}Z`;
+    const tx = dir ? (xa + xb) / 2 : xa + 40;
+    out += `<g opacity="${i === cur ? 1 : i < cur ? .85 : .35}">
+      ${i === cur ? `<rect x="4" y="${y - 27}" width="${W - 8}" height="${ROW - 4}" rx="6" fill="#20304f" stroke="${color}" stroke-width="1.5"/>` : ""}
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="${i === cur ? 4 : 2.5}"/><path d="${tip}" fill="${color}"/>
+      <text x="${tx}" y="${dir ? y - 9 : y + 5}" text-anchor="${dir ? "middle" : "start"}" font-size="15" font-weight="${i === cur ? 600 : 400}"
+        fill="#fff" stroke="${i === cur ? "#20304f" : "#141d33"}" stroke-width="5" paint-order="stroke">${text}</text></g>`;
+  });
+  stage.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  stage.innerHTML = out;
+
+  const [, , , title, what, why, proof, , done] = steps[cur];
+  $("step-title").textContent = title;
+  $("step-tag").textContent = done ? "en place" : "à construire";
+  $("step-tag").style.color = done ? "var(--ok)" : "var(--warn)";
+  $("what").textContent = what; $("why").textContent = why; $("proof").textContent = proof;
+  $("counter").textContent = `Étape ${cur + 1} sur ${steps.length}`;
+  document.querySelectorAll("#scenarios button").forEach((b, i) => b.setAttribute("aria-pressed", i === sc));
+}
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "Lecture"; }
+function go(i) { cur = Math.max(0, Math.min(SCENARIOS[sc].steps.length - 1, i)); render(); }
+function play() {
+  if (timer) return stop();
+  if (cur === SCENARIOS[sc].steps.length - 1) go(0);
+  $("play").textContent = "Pause";
+  timer = setInterval(() => cur === SCENARIOS[sc].steps.length - 1 ? stop() : go(cur + 1), 7000);
+}
+
+SCENARIOS.forEach((s, i) => {
+  const b = document.createElement("button");
+  b.type = "button"; b.id = "scenario-" + i; b.textContent = s.name;
+  b.addEventListener("click", () => { stop(); sc = i; go(0); });
+  $("scenarios").append(b);
+});
+$("prev").addEventListener("click", () => { stop(); go(cur - 1); });
+$("next").addEventListener("click", () => { stop(); go(cur + 1); });
+$("play").addEventListener("click", play);
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && e.target.tagName === "BUTTON") return;
+  if (e.code === "Space" || e.key === "ArrowRight") { e.preventDefault(); stop(); go(cur + 1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(cur - 1); }
+  else if (e.key.toLowerCase() === "p") play();
+});
+render();
+}
+</script>
+</body>
+</html>
