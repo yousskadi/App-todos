@@ -245,6 +245,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # OIDC token exchanged for the signing certificate
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -281,12 +283,24 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=raw,value=main-{{date 'YYYYMMDDHHmmss'}}-{{sha}}
       - if: github.event_name == 'push'
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # Signs the build provenance (ADR 003). The subject is the pushed digest,
+      # never a tag, since a tag can move. push-to-registry stores the proof next
+      # to the image: without it the homelab cannot verify. Storage records are an
+      # organization feature, this repository belongs to a user.
+      - if: github.event_name == 'push'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/yousskadi/app-todos-backend
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
 
   image-frontend:
     # Même contrat que `image` mais pour le frontend (homelab #69). Job séparé
@@ -299,6 +313,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # OIDC token exchanged for the signing certificate
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -355,9 +371,18 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=raw,value=main-{{date 'YYYYMMDDHHmmss'}}-{{sha}}
       - if: github.event_name == 'push'
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: frontend
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # Same signature as the backend image, see the comment there.
+      - if: github.event_name == 'push'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/yousskadi/app-todos-frontend
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
