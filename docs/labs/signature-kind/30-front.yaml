@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front
+  namespace: todos-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: front}
+  template:
+    metadata:
+      labels: {app: front}
+    spec:
+      containers:
+        - name: front
+          # First image published with a signed provenance (#151).
+          image: ghcr.io/yousskadi/app-todos-frontend:sha-57cfbba
+          env:
+            # nginx exits at startup if this host does not resolve.
+            - name: BACKEND_URL
+              value: http://127.0.0.1:8000
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+            periodSeconds: 5
