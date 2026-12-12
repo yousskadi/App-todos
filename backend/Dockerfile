@@ -1,11 +1,13 @@
 FROM python:3.12-slim
 
-# Debian has published this fix but python:3.12-slim has not been rebuilt
-# since. Without this step the Trivy scan of the `image` job fails on a fixable
-# HIGH CVE (libzstd1: CVE-2026-124851). Drop a package once the upstream image
+# Debian has published these fixes but python:3.12-slim has not been rebuilt
+# since. Without this step the Trivy scan of the `image` job fails on fixable
+# HIGH CVEs (zstd: CVE-2026-124851, glibc: CVE-2026-136270, openssl:
+# CVE-2026-107494 and CVE-2026-124709). Drop a package once the upstream image
 # ships its fix.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libzstd1 libc6 libc-bin libssl3t64 openssl openssl-provider-legacy \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
