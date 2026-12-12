@@ -97,4 +97,5 @@ Sur `main`, deux images sont publiées sur GHCR, taguées par SHA de commit : `a
 
 - [docs/securite-ci.md](docs/securite-ci.md) — comprendre chaque scan de la CI et les réflexes associés
 - [docs/adr/](docs/adr/) — décisions d'architecture (sécurité CI/CD, observabilité trois signaux, signature des images)
-- [docs/labs/signature-kind/](docs/labs/signature-kind/) — lab kind : le cluster refuse une image non signée
+- [docs/diagrams/signature-pas-a-pas.html](docs/diagrams/signature-pas-a-pas.html) — schéma interactif de la signature des images, étape par étape (à télécharger et ouvrir dans un navigateur)
+- [docs/labs/signature-kind/](docs/labs/signature-kind/) — tester la signature : à la main avec cosign, puis dans un cluster kind qui refuse une image non signée
