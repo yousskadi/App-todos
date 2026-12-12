@@ -13,9 +13,10 @@ FROM nginx:1.31-alpine
 
 # Alpine has published these fixes but nginx:1.31-alpine has not been rebuilt
 # since. Without this step the Trivy scan of the `image-frontend` job fails on
-# fixable HIGH CVEs (libxml2: CVE-2026-11979 and five others). Drop a package
-# once the upstream image ships its fix.
-RUN apk upgrade --no-cache libxml2
+# fixable HIGH CVEs (libxml2: CVE-2026-11979 and five others, busybox:
+# CVE-2026-140044, openssl: CVE-2026-107494 and CVE-2026-124709). Drop a
+# package once the upstream image ships its fix.
+RUN apk upgrade --no-cache libxml2 busybox busybox-binsh ssl_client libcrypto3 libssl3
 
 # Rendu en /etc/nginx/conf.d/default.conf au démarrage, après substitution de
 # BACKEND_URL. Le défaut vaut pour docker compose ; le homelab l'écrase par le
