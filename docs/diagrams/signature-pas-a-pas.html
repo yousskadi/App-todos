@@ -8,11 +8,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Same palette and keyboard shortcuts as the EKS promotion player, single dark theme. */
+/* Same keyboard shortcuts as the EKS promotion player, brighter palette, single dark theme. */
 :root {
   color-scheme: dark;
-  --bg: #141a22; --panel: #1a222c; --box: #222c38; --rule: #3a4551; --ink: #e6ebf0; --muted: #a3b0bb;
-  --ok: #79c4a0; --down: #e08a72; --warn: #e5c07b; --lead: #9aa8ff;
+  --bg: #0d1322; --panel: #141d33; --box: #20304f; --rule: #3b5078; --ink: #ffffff; --muted: #b9c8e6;
+  --ok: #2ee59d; --down: #ff5f6b; --warn: #ffc53d; --lead: #4da3ff;
+  --dev: #4da3ff; --ext: #b68cff; --ops: #ff9d3c;
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
 }
@@ -84,7 +85,7 @@ const ACTORS = [
   ["api", "API Kubernetes", "reçoit les demandes", "ops"],
   ["ctl", "policy-controller", "vérifie les images", "ops"],
 ];
-const TEAMS = { dev: ["Équipe dev", "var(--lead)"], ext: ["Services partagés", "var(--muted)"], ops: ["Équipe DevOps, homelab", "var(--warn)"] };
+const TEAMS = { dev: ["Équipe dev", "var(--dev)"], ext: ["Services partagés", "var(--ext)"], ops: ["Équipe DevOps, homelab", "var(--ops)"] };
 
 // A step: from, to, arrow label, title, what happens, why it matters, command or evidence, tone, already in place?
 const deploy = [
@@ -186,15 +187,16 @@ function render() {
     const cols = ACTORS.map((a, i) => a[3] === key ? i : -1).filter(i => i >= 0);
     const x1 = cols[0] * COL + 8, x2 = (cols.at(-1) + 1) * COL - 8;
     out += `<text x="${(x1 + x2) / 2}" y="24" text-anchor="middle" font-size="15" font-weight="600" fill="${color}">${label}</text>
-      <path d="M${x1} 34H${x2}" stroke="${color}" stroke-width="2"/>`;
+      <rect x="${x1}" y="34" width="${x2 - x1}" height="${H - 42}" rx="8" fill="${color}" opacity=".09"/>
+      <path d="M${x1} 34H${x2}" stroke="${color}" stroke-width="4"/>`;
   }
   const [from, to] = steps[cur];
-  for (const [id, name, sub] of ACTORS) {
+  for (const [id, name, sub, team] of ACTORS) {
     const on = id === from || id === to;
-    out += `<path d="M${x(id)} 100V${H - 10}" stroke="#3a4551" stroke-dasharray="3 6"/>
-      <rect x="${x(id) - COL / 2 + 8}" y="46" width="${COL - 16}" height="54" rx="6" fill="#222c38" stroke="${on ? "#e6ebf0" : "#3a4551"}" stroke-width="${on ? 2 : 1}"/>
-      <text x="${x(id)}" y="69" text-anchor="middle" font-size="16" font-weight="600" fill="#e6ebf0">${name}</text>
-      <text x="${x(id)}" y="89" text-anchor="middle" font-size="13" fill="#a3b0bb">${sub}</text>`;
+    out += `<path d="M${x(id)} 100V${H - 10}" stroke="var(--${team})" stroke-opacity=".55" stroke-dasharray="3 6"/>
+      <rect x="${x(id) - COL / 2 + 8}" y="46" width="${COL - 16}" height="54" rx="6" fill="var(--${team})" stroke="#fff" stroke-width="${on ? 4 : 0}"/>
+      <text x="${x(id)}" y="69" text-anchor="middle" font-size="16" font-weight="600" fill="#0d1322">${name}</text>
+      <text x="${x(id)}" y="89" text-anchor="middle" font-size="13" font-weight="500" fill="#0d1322">${sub}</text>`;
   }
   steps.forEach(([a, b, label, , , , , tone], i) => {
     const y = TOP + i * ROW + 20, xa = x(a), xb = x(b), dir = Math.sign(xb - xa);
@@ -202,11 +204,11 @@ function render() {
     const line = dir ? `M${xa} ${y}H${xb - dir * 10}` : `M${xa} ${y - 8}h30v16h-20`;
     const tip = dir ? `M${xb - dir * 12} ${y - 6}L${xb} ${y}L${xb - dir * 12} ${y + 6}Z` : `M${xa + 12} ${y + 2}L${xa} ${y + 8}L${xa + 12} ${y + 14}Z`;
     const tx = dir ? (xa + xb) / 2 : xa + 40;
-    out += `<g opacity="${i === cur ? 1 : i < cur ? .6 : .2}">
-      ${i === cur ? `<rect x="4" y="${y - 27}" width="${W - 8}" height="${ROW - 4}" rx="6" fill="#222c38"/>` : ""}
-      <path d="${line}" fill="none" stroke="${color}" stroke-width="${i === cur ? 3 : 2}"/><path d="${tip}" fill="${color}"/>
+    out += `<g opacity="${i === cur ? 1 : i < cur ? .85 : .35}">
+      ${i === cur ? `<rect x="4" y="${y - 27}" width="${W - 8}" height="${ROW - 4}" rx="6" fill="#20304f" stroke="${color}" stroke-width="1.5"/>` : ""}
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="${i === cur ? 4 : 2.5}"/><path d="${tip}" fill="${color}"/>
       <text x="${tx}" y="${dir ? y - 9 : y + 5}" text-anchor="${dir ? "middle" : "start"}" font-size="15" font-weight="${i === cur ? 600 : 400}"
-        fill="#e6ebf0" stroke="${i === cur ? "#222c38" : "#1a222c"}" stroke-width="5" paint-order="stroke">${text}</text></g>`;
+        fill="#fff" stroke="${i === cur ? "#20304f" : "#141d33"}" stroke-width="5" paint-order="stroke">${text}</text></g>`;
   });
   stage.setAttribute("viewBox", `0 0 ${W} ${H}`);
   stage.innerHTML = out;
