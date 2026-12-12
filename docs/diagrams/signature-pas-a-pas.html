@@ -70,7 +70,7 @@ footer { margin-top: 20px; }
     <pre id="proof"></pre>
   </section>
 
-  <footer class="hint">Raccourcis : flèches ou Espace pour les étapes, P pour la lecture. Décision et plan : ADR 003 du dépôt App-todos. « À construire » marque ce qui n'existe pas encore.</footer>
+  <footer class="hint">Raccourcis : flèches ou Espace pour les étapes, P pour la lecture. Décision et plan : ADR 003 du dépôt App-todos. « Prouvé sur kind » marque ce qui reste à poser sur le homelab.</footer>
 </main>
 
 <script>
@@ -115,20 +115,20 @@ const SCENARIOS = [
     ["ci", "sig", "jeton OIDC", "Le job prouve son identité",
      "GitHub remet au job un jeton OIDC, une carte d'identité de courte durée. Le job la présente à Sigstore.",
      "Aucune clé secrète n'est stockée. Le jeton est émis par GitHub, le job ne peut pas s'inventer une autre identité.",
-     "permissions:\n  id-token: write\n  attestations: write", "ok", false],
+     "permissions:\n  id-token: write\n  attestations: write", "ok", true],
     ["sig", "ci", "certificat temporaire", "Sigstore délivre un certificat",
      "Sigstore vérifie le jeton, puis inscrit l'identité du workflow dans un certificat valable quelques minutes.",
      "Un certificat volé demain ne sert à rien. C'est le principe « keyless » : signer sans clé à garder.",
-     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/main", "ok", false],
+     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/main", "ok", true],
     ["ci", "ghcr", "attestation signée", "La CI signe et range la preuve",
      "actions/attest signe la provenance : dépôt, commit, workflow et digest. La preuve va sur GHCR, à côté de l'image.",
      "La signature est aussi inscrite au journal public de Sigstore. On ne peut pas l'effacer en silence.",
-     "uses: actions/attest\nwith:\n  subject-digest: sha256:…\n  push-to-registry: true", "ok", false],
+     "uses: actions/attest\nwith:\n  subject-digest: sha256:…\n  push-to-registry: true", "ok", true],
     ...deploy,
     ["ctl", "ghcr", "lit l'attestation", "Le contrôleur cherche la preuve",
      "policy-controller lit sur GHCR l'attestation attachée à ce digest, puis vérifie la signature.",
      "L'équipe DevOps n'a besoin ni d'un compte GitHub ni d'un secret partagé avec l'équipe dev.",
-     "cosign verify-attestation --type slsaprovenance1 \\\n  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n  --certificate-identity https://github.com/yousskadi/App-todos/.github/workflows/ci.yml@refs/heads/main \\\n  ghcr.io/yousskadi/app-todos-backend@sha256:…\n# commande à prouver à l'étape 2 du plan", "ok", false],
+     "cosign verify-attestation --type slsaprovenance1 \\\n  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n  --certificate-identity https://github.com/yousskadi/App-todos/.github/workflows/ci.yml@refs/heads/main \\\n  ghcr.io/yousskadi/app-todos-backend@sha256:…", "ok", false],
     ["ctl", "api", "accepté", "L'identité correspond : le pod démarre",
      "L'image a été signée par ci.yml de App-todos, sur main. C'est l'identité attendue.",
      "L'origine est prouvée, pas l'absence de faille. Trivy, CodeQL et la revue de code restent nécessaires.",
@@ -137,16 +137,16 @@ const SCENARIOS = [
   { name: "Image poussée à la main", steps: [
     ["dev", "ghcr", "docker push depuis un poste", "Quelqu'un pousse une image à la main",
      "Un jeton volé ou un raccourci suffit. L'image n'est passée ni par les tests, ni par Trivy, ni par la CI.",
-     "Aujourd'hui, rien ne distingue cette image d'une image de la CI.",
+     "Sans contrôle dans le cluster, rien ne distingue cette image d'une image de la CI.",
      "docker push ghcr.io/yousskadi/app-todos-backend:…", "down", true],
     ...deploy,
     ["ctl", "ghcr", "cherche l'attestation", "Le contrôleur ne trouve aucune preuve",
      "policy-controller cherche une attestation pour ce digest. Il n'y en a pas.",
      "Copier l'attestation d'une autre image ne marche pas : elle porte le digest de l'autre image.",
-     "aucune attestation valide pour sha256:…", "down", false],
+     "no valid bundles exist in registry", "down", false],
     ["ctl", "api", "refusé", "Le pod est refusé",
      "Kubernetes renvoie une erreur. En mode warn, il afficherait seulement un avertissement.",
-     "Les pods déjà en place continuent de tourner. C'est le test à jouer sur kind, puis sur le homelab.",
+     "Les pods déjà en place continuent de tourner. Refus observé sur kind, à rejouer sur le homelab.",
      "mode: enforce", "down", false],
   ]},
   { name: "Image signée depuis une branche", steps: [
@@ -157,11 +157,11 @@ const SCENARIOS = [
     ["ci", "sig", "jeton OIDC", "L'identité révèle la branche",
      "GitHub émet le jeton. Il contient la vraie référence Git : la branche test.",
      "Le workflow peut mentir dans ses logs, pas dans ce jeton : c'est GitHub qui l'écrit.",
-     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/test", "warn", false],
+     "identité : …/App-todos/.github/workflows/ci.yml@refs/heads/test", "warn", true],
     ["ci", "ghcr", "image et attestation", "L'image est signée, pour de vrai",
      "La signature est valide. L'image et son attestation arrivent sur GHCR.",
      "« Signée » ne suffit donc pas. Il faut vérifier par qui.",
-     "signature : valide", "warn", false],
+     "signature : valide", "warn", true],
     ...deploy,
     ["ctl", "ghcr", "lit l'attestation", "Le contrôleur compare les identités",
      "La signature est bonne, mais l'identité contient refs/heads/test.",
@@ -171,6 +171,25 @@ const SCENARIOS = [
      "L'identité ne correspond pas. Seul du code mergé dans main peut être déployé.",
      "La vérification prolonge la protection de main jusque dans le cluster.",
      "mode: enforce", "down", false],
+  ]},
+  { name: "Contrôleur en panne", steps: [
+    deploy[0],
+    ["api", "ctl", "aucune réponse", "Le contrôleur ne répond pas",
+     "L'API interroge policy-controller, mais son pod est arrêté.",
+     "C'est failurePolicy qui décide de la suite : Fail bloque, Ignore laisse tout passer.",
+     "failed calling webhook \"policy.sigstore.dev\": connection refused", "warn", false],
+    ["api", "argo", "refusé", "Avec Fail, aucun nouveau pod ne démarre",
+     "L'API refuse tout nouveau pod du namespace contrôlé, même avec une image signée.",
+     "Avec Ignore, une image non signée démarrerait, et resterait en place après la panne.",
+     "failurePolicy: Fail", "down", false],
+    ["api", "api", "statut figé", "Le statut affiché devient faux",
+     "Le contrôleur intercepte aussi les mises à jour de statut. Elles échouent : un pod arrêté reste affiché 1/1.",
+     "Pendant la panne, surveille le contrôleur. L'état affiché des pods n'est plus fiable.",
+     "kubectl -n cosign-system get pods", "warn", false],
+    ["argo", "api", "retire le label", "La sortie de secours",
+     "L'équipe DevOps retire le label du namespace. Les pods repartent en quelques secondes, sans contrôle.",
+     "Si le label est dans Git, ArgoCD peut le remettre : il faut alors passer par Git. Remettre le label après la panne.",
+     "kubectl label ns todos-demo policy.sigstore.dev/include-", "ok", false],
   ]},
 ];
 
@@ -215,7 +234,7 @@ function render() {
 
   const [, , , title, what, why, proof, , done] = steps[cur];
   $("step-title").textContent = title;
-  $("step-tag").textContent = done ? "en place" : "à construire";
+  $("step-tag").textContent = done ? "en place" : "prouvé sur kind";
   $("step-tag").style.color = done ? "var(--ok)" : "var(--warn)";
   $("what").textContent = what; $("why").textContent = why; $("proof").textContent = proof;
   $("counter").textContent = `Étape ${cur + 1} sur ${steps.length}`;

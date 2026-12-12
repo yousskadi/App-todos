@@ -55,9 +55,10 @@ sequenceDiagram
     end
 ```
 
-Les étapes 1 à 3 et 7 existent. Les autres restent à construire.
+Les étapes 1 à 6 tournent dans la CI depuis #151. La vérification (8 à 11) est
+prouvée sur kind, elle reste à poser sur le homelab.
 
-La version interactive, avec deux scénarios de refus, est dans
+La version interactive, avec les refus et la panne, est dans
 [signature-pas-a-pas.html](../diagrams/signature-pas-a-pas.html) (à télécharger
 et ouvrir dans un navigateur, GitHub n'affiche pas le HTML).
 
@@ -82,18 +83,18 @@ et ouvrir dans un navigateur, GitHub n'affiche pas le HTML).
 
 | Option | Raison |
 |---|---|
-| `cosign sign` et `cosign attest` dans la CI | Plus d'étapes, et le contenu de la provenance est à fournir soi-même. C'est le choix d'EKS, dont la CI est sur GitLab. Solution de repli si l'étape 2 du plan échoue. |
+| `cosign sign` et `cosign attest` dans la CI | Plus d'étapes, et le contenu de la provenance est à fournir soi-même. C'est le choix d'EKS, dont la CI est sur GitLab. |
 | Clé cosign classique | Une clé privée à stocker, à protéger et à renouveler. |
 | Garder la provenance de BuildKit | Non signée, donc falsifiable. |
 
 ## Plan
 
-| Étape | Dépôt | Preuve attendue |
-|---|---|---|
-| 1. Cet ADR | App-todos | Relu et mergé |
-| 2. Signer les deux images | App-todos | cosign valide l'image de la CI et refuse une image poussée à la main |
-| 3. Essayer `policy-controller` | kind, cluster jetable | Image signée acceptée, image non signée refusée |
-| 4. Déployer en `warn`, puis en `enforce` | homelab | Même test sur le vrai cluster |
+| Étape | Dépôt | Preuve attendue | État |
+|---|---|---|---|
+| 1. Cet ADR | App-todos | Relu et mergé | Fait (#150) |
+| 2. Signer les deux images | App-todos | cosign valide l'image de la CI et refuse une image sans attestation | Fait (#151) |
+| 3. Essayer `policy-controller` | kind, cluster jetable | Image signée acceptée, image non signée refusée | Fait, [lab rejouable](../labs/signature-kind/README.md) |
+| 4. Déployer en `warn`, puis en `enforce` | homelab | Même test sur le vrai cluster | À faire |
 
 ## Conséquences
 
@@ -111,14 +112,40 @@ et ouvrir dans un navigateur, GitHub n'affiche pas le HTML).
 - Les images publiées avant l'étape 2 n'ont pas d'attestation. Le homelab doit
   déployer des images signées avant de passer en `enforce`.
 
-## À vérifier pendant l'étape 3
+## Résultats de l'étape 3
 
-- `policy-controller` refuse par défaut une image qu'aucune règle ne couvre.
-  Postgres, dans le même namespace, aura besoin de sa propre règle.
-- Il peut remplacer les tags par des digests, ce qu'ArgoCD risque de voir comme
-  une dérive (`OutOfSync`). Parade envisagée : épingler les digests dans Git.
-- `failurePolicy` (ce que fait le cluster quand le contrôleur est en panne) reste
-  à décider : `Fail` bloque les nouveaux pods, `Ignore` les laisse passer.
+Essais du 2026-12-12 sur kind, commandes dans le
+[lab](../labs/signature-kind/README.md).
+
+- **Les trois contrôles marchent** : image signée acceptée, image non signée
+  refusée, image signée par une autre identité refusée.
+- **Postgres a besoin de sa règle.** Une image qu'aucune règle ne couvre est
+  refusée. Le motif doit être `index.docker.io/library/postgres*`, le nom complet.
+- **Le contrôleur remplace `tag` par `tag@digest`**, jusque dans le Deployment.
+  Une image déjà écrite en `tag@digest` n'est pas modifiée. Le homelab devra donc
+  épingler les digests dans Git, sinon ArgoCD risque d'y voir une dérive
+  (`OutOfSync`). Ce dernier point n'est pas testé.
+- **Le contrôleur modifie aussi son propre webhook.** `helm upgrade` échoue sans
+  `--force-conflicts` avec Helm 4. ArgoCD peut rencontrer le même écart.
+
+### `failurePolicy` : à décider avant l'étape 4
+
+Ce réglage dit quoi faire quand le contrôleur est en panne.
+
+| Contrôleur en panne | `Fail` | `Ignore` |
+|---|---|---|
+| Nouveau pod, image signée | Bloqué | Créé |
+| Nouveau pod, image non signée | Bloqué | Créé, et il reste après la panne |
+| Statut affiché par Kubernetes | Figé : un pod arrêté reste affiché `1/1` | À jour |
+| Redémarrage du nœud | Se rétablit seul, en 90 s environ (mesuré) | Pas de contrôle tant que le contrôleur démarre (déduit) |
+
+**Recommandation : `Fail`.** Le homelab s'arrête et redémarre souvent. Avec
+`Ignore`, chaque démarrage ouvrirait une fenêtre sans contrôle. Avec `Fail`, le
+cluster de test s'est rétabli seul. Seuls les namespaces labellisés sont touchés,
+et retirer le label débloque la situation en quelques secondes.
+
+La contrepartie est le statut figé : pendant une panne, il faut surveiller le
+contrôleur lui-même, sans se fier à l'état affiché des pods.
 
 ## Références
 

@@ -96,4 +96,5 @@ Sur `main`, deux images sont publiées sur GHCR, taguées par SHA de commit : `a
 ## Documentation
 
 - [docs/securite-ci.md](docs/securite-ci.md) — comprendre chaque scan de la CI et les réflexes associés
-- [docs/adr/](docs/adr/) — décisions d'architecture (sécurité CI/CD, observabilité trois signaux)
+- [docs/adr/](docs/adr/) — décisions d'architecture (sécurité CI/CD, observabilité trois signaux, signature des images)
+- [docs/labs/signature-kind/](docs/labs/signature-kind/) — lab kind : le cluster refuse une image non signée
