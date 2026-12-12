@@ -39,6 +39,36 @@ sequenceDiagram
 | `20-policy-postgres.yaml` | L'exception : Postgres est accepté sans preuve. |
 | `30-front.yaml` | Le frontend signé, pour les essais. |
 
+## Vérifier une image à la main, sans cluster
+
+Docker suffit, sans compte GitHub. `verifier` prend un tag et l'identité attendue.
+
+```bash
+IMAGE=ghcr.io/yousskadi/app-todos-frontend
+CI=https://github.com/yousskadi/App-todos/.github/workflows/ci.yml
+
+verifier() {
+  docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.6 verify-attestation \
+    --type slsaprovenance1 \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity "$2" "$IMAGE:$1" > /dev/null
+  echo "code retour : $?"
+}
+
+verifier sha-57cfbba "$CI@refs/heads/main"   # A. signée par la CI
+verifier sha-57cfbba "$CI@refs/heads/test"   # B. même image, autre identité exigée
+verifier sha-3e0c3c1 "$CI@refs/heads/main"   # C. image d'avant la signature
+```
+
+| Essai | Code attendu | Signification |
+|---|---|---|
+| A | 0 | Signature valide, identité attendue |
+| B | 1 | Signature valide, mais pas par l'identité exigée |
+| C | 1 | Aucune attestation |
+
+Pour contrôler une autre image, changer `IMAGE` et le tag. Les images publiées
+avant `sha-57cfbba` ne sont pas signées.
+
 ## 1. Préparer le cluster
 
 Les commandes se lancent depuis ce dossier. Le kubeconfig séparé évite de
