@@ -1,0 +1,14 @@
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: postgres-allow
+spec:
+  images:
+    # An image that matches no policy is refused. Docker Hub names are expanded
+    # before the match, so "postgres:17-alpine" alone would never match.
+    - glob: index.docker.io/library/postgres*
+  authorities:
+    # Explicit exception: accepted without proof of origin.
+    - name: no-proof-required
+      static:
+        action: pass

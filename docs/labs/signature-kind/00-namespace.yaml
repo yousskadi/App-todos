@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: todos-demo
+  labels:
+    # Opt-in: policy-controller ignores every namespace without this label.
+    policy.sigstore.dev/include: "true"

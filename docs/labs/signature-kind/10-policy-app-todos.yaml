@@ -1,0 +1,24 @@
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: app-todos-provenance
+spec:
+  mode: enforce
+  images:
+    - glob: ghcr.io/yousskadi/app-todos-*
+  authorities:
+    - name: ci-main
+      # GitHub attestations are Sigstore bundles, not legacy cosign signatures.
+      signatureFormat: bundle
+      keyless:
+        url: https://fulcio.sigstore.dev
+        identities:
+          # Exact workflow and branch. A looser subject would also accept an
+          # image signed by a workflow modified on an unreviewed branch.
+          - issuer: https://token.actions.githubusercontent.com
+            subject: https://github.com/yousskadi/App-todos/.github/workflows/ci.yml@refs/heads/main
+      ctlog:
+        url: https://rekor.sigstore.dev
+      attestations:
+        - name: provenance
+          predicateType: https://slsa.dev/provenance/v1
