@@ -6,9 +6,9 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.34",
-    # opentelemetry-instrumentation-sqlalchemy 0.66b2 refuses SQLAlchemy 2.1 and
-    # silently emits no SQL span. Lift the cap once a release ships upstream
-    # open-telemetry/opentelemetry-python-contrib#5120. tests/test_telemetry.py fails first.
+    # Keep this cap inside the range opentelemetry-instrumentation-sqlalchemy
+    # accepts. Outside it, the instrumentation silently emits no SQL span.
+    # tests/test_telemetry.py fails first.
     "sqlalchemy[asyncio]>=2.0,<2.2",
     "asyncpg>=0.30",
     "alembic>=1.14",
@@ -21,7 +21,7 @@ dependencies = [
     "opentelemetry-sdk>=1.29",
     "opentelemetry-exporter-otlp-proto-grpc>=1.29",
     "opentelemetry-instrumentation-fastapi>=0.50b0",
-    "opentelemetry-instrumentation-sqlalchemy>=0.50b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
     "prometheus-client>=0.21",
 ]
 
